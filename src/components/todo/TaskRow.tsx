@@ -190,7 +190,10 @@ export default function TaskRow({
 
       {/* Checkbox — half-filled while in progress; the tick draws itself in */}
       <button
-        onClick={() => {
+        onClick={(e) => {
+          // The second click of a double click lands on the box the first one
+          // just moved on, and would push the task a step further than meant
+          if (e.detail > 1) return;
           setSpringing(true);
           onToggle();
         }}

@@ -1,4 +1,4 @@
-import { useEffect, useRef, type ReactNode } from "react";
+import { useLayoutEffect, useRef, type ReactNode } from "react";
 
 interface ConfirmDialogProps {
   title: string;
@@ -26,7 +26,11 @@ export default function ConfirmDialog({
   const cancelRef = useRef<HTMLButtonElement>(null);
   const confirmRef = useRef<HTMLButtonElement>(null);
 
-  useEffect(() => {
+  // A layout effect so the cleanup closes the dialog while it's still in the
+  // document. A passive cleanup runs after React has already removed it, which
+  // leaves each browser to unblock the page behind a modal that was never
+  // closed.
+  useLayoutEffect(() => {
     const dialog = dialogRef.current;
     if (!dialog) return;
     dialog.showModal();
@@ -46,9 +50,11 @@ export default function ConfirmDialog({
         onCancel();
       }}
       // The <dialog> has no padding, so a press that lands on it rather than
-      // on the panel inside was on the backdrop
-      onPointerDown={(e) => {
-        if (e.target === e.currentTarget) onCancel();
+      // on the panel inside was on the backdrop. Not the second press of a
+      // double click, though: that's the click that opened the dialog, landing
+      // again where the checkbox was.
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget && e.detail <= 1) onCancel();
       }}
     >
       <div className="todo-confirm-panel">

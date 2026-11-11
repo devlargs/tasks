@@ -68,3 +68,17 @@ npx expo lint
 The mobile app has the React Compiler on, and `expo lint` enforces its rules: don't read or write
 `ref.current` during render, don't call `setState` synchronously in an effect, and use
 `.get()` / `.set()` on Reanimated shared values rather than `.value`.
+
+## Committing
+
+Once a change passes the checks above, commit it yourself without being asked, but **never push**
+to `origin`. Pushing stays with the user (a push to `main` with `mobile/` changes starts a
+TestFlight build).
+
+- Author and committer are both **Ralph Largo <devlargs@gmail.com>**. Commit with
+  `git -c user.name="Ralph Largo" -c user.email="devlargs@gmail.com" commit …` so neither is
+  ever Claude.
+- No Claude attribution: no `Co-Authored-By: Claude` trailer and no "Generated with Claude Code"
+  line.
+- Follow the existing message style (`fix: …`, `feat: …`, `docs: …`), with web and mobile
+  changes in separate commits, as in the history.

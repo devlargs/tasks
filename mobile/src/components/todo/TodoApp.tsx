@@ -238,6 +238,8 @@ export default function TodoApp({
   const dateRef = useRef(date);
   // Temp id -> the page id Notion gave it, once the create has landed
   const createdIds = useRef(new Map<string, Promise<string | null>>());
+  // The same, settled: temp id -> page id, for a press handled after the swap
+  const savedIds = useRef(new Map<string, string>());
   // Page id -> the temp id its row was first keyed by, so swapping in the real
   // id doesn't remount the row (and replay its enter and exit)
   const [rowKeys, setRowKeys] = useState<ReadonlyMap<string, string>>(() => new Map());
@@ -452,6 +454,11 @@ export default function TodoApp({
     [write, resolveId],
   );
 
+  // The id a task goes by in the list right now. A handler holds the task as
+  // it was when pressed; if its create has landed since (say while the confirm
+  // dialog was up), the list knows it by its page id instead.
+  const liveId = useCallback((id: string) => savedIds.current.get(id) ?? id, []);
+
   // Swap in Notion's copy of a task, unless it has left the day on screen.
   const applyTask = useCallback((localId: string, task: TodoTask) => {
     setTasks((current) =>
@@ -491,6 +498,7 @@ export default function TodoApp({
         setTasks((current) => current.filter((t) => t.id !== tempId));
         return;
       }
+      savedIds.current.set(tempId, res.task.id);
       setRowKeys((keys) => new Map(keys).set(res.task.id, tempId));
       // Keep the edits made while it was in flight (a tick, a rename); only
       // the id and Notion's timestamp are news.
@@ -520,17 +528,18 @@ export default function TodoApp({
       }
       if (status !== "done") openSection(status);
       const now = nowIso();
+      const id = liveId(task.id);
       setTasks((current) => {
-        const live = current.find((t) => t.id === task.id);
+        const live = current.find((t) => t.id === id);
         if (!live) return current;
         const next = changeStatus(live, status, current, now, deviceZone);
-        return current.map((t) => (t.id === task.id ? next : t));
+        return current.map((t) => (t.id === id ? next : t));
       });
       // A failed write re-reads the day (see write), which puts the row back
       // where it was saved and takes away a clock that never started.
       await request;
     },
-    [api, withId, reduce, openSection],
+    [api, withId, liveId, reduce, openSection],
   );
 
   const handleRename = useCallback(
@@ -548,20 +557,22 @@ export default function TodoApp({
     async (task: TodoTask, toDate: string) => {
       if (toDate === task.date) return;
       const request = withId(task.id, (id) => api.move(id, toDate));
-      setTasks((current) => current.filter((t) => t.id !== task.id));
+      const id = liveId(task.id);
+      setTasks((current) => current.filter((t) => t.id !== id));
       const res = await request;
-      if (res.ok) applyTask(task.id, res.task);
+      if (res.ok) applyTask(id, res.task);
     },
-    [api, withId, applyTask],
+    [api, withId, liveId, applyTask],
   );
 
   const handleDelete = useCallback(
     async (task: TodoTask) => {
       const request = withId(task.id, (id) => api.remove(id));
-      setTasks((current) => current.filter((t) => t.id !== task.id));
+      const id = liveId(task.id);
+      setTasks((current) => current.filter((t) => t.id !== id));
       await request;
     },
-    [api, withId],
+    [api, withId, liveId],
   );
 
   // --- drag to reorder -------------------------------------------------------
@@ -755,7 +766,7 @@ export default function TodoApp({
         key={key}
         layout={rowLayout}
         entering={
-          enteringIds.includes(task.id) || revealed === task.status ? rowEntering : undefined
+          enteringIds.includes(key) || revealed === task.status ? rowEntering : undefined
         }
         exiting={rowExiting}
         onLayout={
@@ -764,7 +775,7 @@ export default function TodoApp({
       >
         <TaskRow
           task={task}
-          dissolving={dissolvingId === task.id}
+          dissolving={dissolvingId === task.id || dissolvingId === key}
           reorderable={reorderable}
           onToggle={() =>
             NEXT_STATUS[task.status] === "done"

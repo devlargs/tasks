@@ -80,6 +80,8 @@ const ease = {
 
 const CHECK_SIZE = 22;
 const ACTION_SIZE = 32;
+// A second checkbox press sooner than this is the other half of a double tap
+const DOUBLE_TAP_MS = 350;
 
 const AnimatedPath = Animated.createAnimatedComponent(Path);
 
@@ -276,6 +278,8 @@ export default function TaskRow({
   // The schedule button while its date picker is open
   const [scheduling, setScheduling] = useState(false);
   const scheduleRef = useRef<View>(null);
+  // When the checkbox was last pressed, to tell a double tap from two taps
+  const lastCheckPress = useRef(0);
   const spring = useSharedValue(1);
 
   const commit = () => {
@@ -359,6 +363,12 @@ export default function TaskRow({
         disabled={dissolving}
         palette={palette}
         onPress={() => {
+          // The second tap of a double tap lands on the box the first one just
+          // moved on, and would push the task a step further than meant
+          const now = Date.now();
+          const doubleTap = now - lastCheckPress.current < DOUBLE_TAP_MS;
+          lastCheckPress.current = now;
+          if (doubleTap) return;
           if (!reduce) {
             spring.set(withSequence(
               withTiming(1.012, { duration: 128, easing: ease.out }),

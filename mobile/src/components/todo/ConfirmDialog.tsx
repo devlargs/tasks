@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
 import { Modal, Pressable, StyleSheet, Text, View } from "react-native";
 import Animated, { FadeIn } from "react-native-reanimated";
 import { mix, space, text, usePalette } from "../theme";
@@ -13,6 +13,10 @@ interface ConfirmDialogProps {
   onCancel: () => void;
 }
 
+// A backdrop tap sooner than this after opening is the second tap of the
+// double tap that opened the dialog, landing again where the checkbox was
+const OPENING_TAP_MS = 350;
+
 // A modal yes/no: the list behind it can't be touched, a tap on the backdrop
 // or the back button cancels, and it reads as a question rather than an error
 // the way a system alert would.
@@ -25,10 +29,20 @@ export default function ConfirmDialog({
   onCancel,
 }: ConfirmDialogProps) {
   const palette = usePalette();
+  const openedAt = useRef(0);
+  useEffect(() => {
+    openedAt.current = Date.now();
+  }, []);
   return (
     <Modal transparent visible animationType="fade" statusBarTranslucent onRequestClose={onCancel}>
       <View style={styles.backdrop}>
-        <Pressable style={StyleSheet.absoluteFill} onPress={onCancel} accessibilityLabel="Cancel" />
+        <Pressable
+          style={StyleSheet.absoluteFill}
+          onPress={() => {
+            if (Date.now() - openedAt.current >= OPENING_TAP_MS) onCancel();
+          }}
+          accessibilityLabel="Cancel"
+        />
         <Animated.View
           entering={FadeIn.duration(220)}
           accessibilityViewIsModal

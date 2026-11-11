@@ -11,6 +11,10 @@ interface ConfirmDialogProps {
   onCancel: () => void;
 }
 
+// A backdrop press sooner than this after opening is the second press of the
+// double click that opened the dialog, landing again where the checkbox was
+const OPENING_CLICK_MS = 350;
+
 // A modal yes/no. Built on <dialog> opened with showModal(): the browser traps
 // focus inside it, makes the page behind it inert and closes it on Escape —
 // and unlike window.confirm() it doesn't freeze the page or look like an error.
@@ -25,6 +29,7 @@ export default function ConfirmDialog({
   const dialogRef = useRef<HTMLDialogElement>(null);
   const cancelRef = useRef<HTMLButtonElement>(null);
   const confirmRef = useRef<HTMLButtonElement>(null);
+  const openedAt = useRef(0);
 
   // A layout effect so the cleanup closes the dialog while it's still in the
   // document. A passive cleanup runs after React has already removed it, which
@@ -34,6 +39,7 @@ export default function ConfirmDialog({
     const dialog = dialogRef.current;
     if (!dialog) return;
     dialog.showModal();
+    openedAt.current = Date.now();
     (destructive ? cancelRef : confirmRef).current?.focus();
     return () => dialog.close();
   }, [destructive]);
@@ -50,11 +56,12 @@ export default function ConfirmDialog({
         onCancel();
       }}
       // The <dialog> has no padding, so a press that lands on it rather than
-      // on the panel inside was on the backdrop. Not the second press of a
-      // double click, though: that's the click that opened the dialog, landing
-      // again where the checkbox was.
+      // on the panel inside was on the backdrop. Not one right after opening,
+      // though: that's the second press of the double click that opened it.
       onMouseDown={(e) => {
-        if (e.target === e.currentTarget && e.detail <= 1) onCancel();
+        if (e.target === e.currentTarget && Date.now() - openedAt.current >= OPENING_CLICK_MS) {
+          onCancel();
+        }
       }}
     >
       <div className="todo-confirm-panel">

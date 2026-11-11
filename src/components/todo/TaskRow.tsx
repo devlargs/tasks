@@ -61,6 +61,9 @@ const CHECKED: Record<TaskStatus, "false" | "mixed" | "true"> = {
   done: "true",
 };
 
+// A second checkbox click sooner than this is the other half of a double click
+const DOUBLE_CLICK_MS = 350;
+
 // The time an In Progress task has run, all days included. Always worked out
 // from the banked log and the open run, never counted up in state, so a reload
 // shows the same figure.
@@ -104,6 +107,8 @@ export default function TaskRow({
   // The schedule button while its date picker is open, null while closed
   const [scheduleAnchor, setScheduleAnchor] = useState<HTMLElement | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  // When the checkbox was last clicked, to tell a double click from two clicks
+  const lastCheckClick = useRef(0);
 
   useEffect(() => {
     if (editing) {
@@ -190,10 +195,16 @@ export default function TaskRow({
 
       {/* Checkbox — half-filled while in progress; the tick draws itself in */}
       <button
-        onClick={(e) => {
+        onClick={() => {
           // The second click of a double click lands on the box the first one
-          // just moved on, and would push the task a step further than meant
-          if (e.detail > 1) return;
+          // just moved on, and would push the task a step further than meant.
+          // Timed, as on the phone, rather than read from the event's click
+          // count (detail): browsers don't count alike, and a count left above
+          // 1 would make the box ignore every click.
+          const now = Date.now();
+          const doubleClick = now - lastCheckClick.current < DOUBLE_CLICK_MS;
+          lastCheckClick.current = now;
+          if (doubleClick) return;
           setSpringing(true);
           onToggle();
         }}

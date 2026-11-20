@@ -4,6 +4,9 @@ import Animated, { FadeIn } from "react-native-reanimated";
 import { mix, space, text, usePalette } from "../theme";
 
 interface ConfirmDialogProps {
+  // Kept mounted and shown or hidden here, never unmounted while showing (see
+  // TodoApp)
+  visible: boolean;
   title: string;
   children: ReactNode;
   confirmLabel: string;
@@ -21,6 +24,7 @@ const OPENING_TAP_MS = 350;
 // or the back button cancels, and it reads as a question rather than an error
 // the way a system alert would.
 export default function ConfirmDialog({
+  visible,
   title,
   children,
   confirmLabel,
@@ -31,10 +35,10 @@ export default function ConfirmDialog({
   const palette = usePalette();
   const openedAt = useRef(0);
   useEffect(() => {
-    openedAt.current = Date.now();
-  }, []);
+    if (visible) openedAt.current = Date.now();
+  }, [visible]);
   return (
-    <Modal transparent visible animationType="fade" statusBarTranslucent onRequestClose={onCancel}>
+    <Modal transparent visible={visible} animationType="fade" statusBarTranslucent onRequestClose={onCancel}>
       <View style={styles.backdrop}>
         <Pressable
           style={StyleSheet.absoluteFill}

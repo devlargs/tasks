@@ -227,6 +227,15 @@ export default function TodoApp({
     action: "done" | "delete";
     task: TodoTask;
   } | null>(null);
+  // The dialog stays mounted once used and closes through its visible prop:
+  // unmounting a Modal that is still showing can leave iOS's invisible window
+  // over the app, swallowing every tap. `confirming` keeps the last question so
+  // the dialog still has its text while it fades out.
+  const [confirmOpen, setConfirmOpen] = useState(false);
+  const askConfirm = useCallback((action: "done" | "delete", task: TodoTask) => {
+    setConfirming({ action, task });
+    setConfirmOpen(true);
+  }, []);
   const [draggingId, setDraggingId] = useState<string | null>(null);
   const [dropTargetId, setDropTargetId] = useState<string | null>(null);
 
@@ -779,14 +788,14 @@ export default function TodoApp({
           reorderable={reorderable}
           onToggle={() =>
             NEXT_STATUS[task.status] === "done"
-              ? setConfirming({ action: "done", task })
+              ? askConfirm("done", task)
               : void handleStatus(task, NEXT_STATUS[task.status])
           }
           onBack={task.status === "inProgress" ? () => void handleStatus(task, "todo") : undefined}
           onRename={(text) => void handleRename(task, text)}
           onDefer={task.done ? undefined : () => void moveOff(task, shiftDateKey(task.date, 1))}
           onSchedule={task.done ? undefined : (toDate) => void moveOff(task, toDate)}
-          onDelete={() => setConfirming({ action: "delete", task })}
+          onDelete={() => askConfirm("delete", task)}
           onDragStart={() => startDrag(task)}
           onDragMove={moveDrag}
           onDragEnd={endDrag}
@@ -1086,16 +1095,17 @@ export default function TodoApp({
 
       {confirming && (
         <ConfirmDialog
+          visible={confirmOpen}
           title={confirming.action === "done" ? "Mark this task as done?" : "Delete this task?"}
           confirmLabel={confirming.action === "done" ? "Mark as done" : "Delete"}
           destructive={confirming.action === "delete"}
           onConfirm={() => {
             const { action, task } = confirming;
-            setConfirming(null);
+            setConfirmOpen(false);
             if (action === "done") void handleStatus(task, "done");
             else void handleDelete(task);
           }}
-          onCancel={() => setConfirming(null)}
+          onCancel={() => setConfirmOpen(false)}
         >
           <ConfirmTask>{confirming.task.text}</ConfirmTask>
           {confirming.action === "delete" && (

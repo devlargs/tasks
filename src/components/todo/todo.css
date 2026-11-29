@@ -9,10 +9,10 @@
  * Surface hierarchy is carried by lightness and rule weight, not by giving
  * every element the same 1px border.
  *
- * The page is a two-band workbench: a pinned head (day, composer, progress)
- * and a scrolling list under it. The composer sits in the head on purpose —
- * a composer at the foot of the list is unreachable the moment the list is
- * longer than the pane.
+ * The page is a two-band workbench: a pinned head (day, search, progress)
+ * and a scrolling list under it. New tasks come from a floating + button in
+ * the bottom-right corner, which opens the composer in a dialog — it stays in
+ * reach however long the list gets.
  */
 
 /* --- Bands --------------------------------------------------------------- */
@@ -42,7 +42,8 @@
 }
 
 .todo-scroll {
-  padding: var(--space-md) var(--space-lg) var(--space-2xl);
+  /* The foot clears the floating + button, so it never sits over the last row */
+  padding: var(--space-md) var(--space-lg) calc(var(--space-2xl) + 56px);
   min-height: 0;
 }
 
@@ -77,31 +78,80 @@
   color: var(--text-primary);
 }
 
-/* --- Composer ------------------------------------------------------------ */
+/* --- New task: floating button and dialog ------------------------------ */
 
-/* The one raised surface on the page. Elevation by lightness, not shadow —
-   a drop shadow on a dark panel is just a glow. */
-.todo-composer {
-  gap: var(--space-sm);
-  padding: var(--space-sm) var(--space-sm);
-  margin-bottom: var(--space-md);
+/* Hallmark · component: floating action button · genre: modern-minimal
+ * theme: existing Catppuccin tokens · no new colours or fonts
+ * states: default · hover · focus · active
+ *   (no disabled or loading state: it only opens the dialog)
+ * contrast: pass — surface on accent, both themes ≥ 4.5:1
+ * The page's one filled circle, so the primary action reads at a glance. The
+ * shadow is the one exception to elevation-by-lightness: it floats over the
+ * list, and needs to read as above it. */
+.todo-fab {
+  position: absolute;
+  right: var(--space-lg);
+  bottom: var(--space-lg);
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 56px;
+  height: 56px;
+  color: var(--surface);
+  background: var(--accent);
+  border: none;
+  border-radius: 9999px;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35);
+  cursor: pointer;
+  transition:
+    filter var(--dur-micro) var(--ease-out),
+    box-shadow var(--dur-short) var(--ease-out);
+}
+
+@media (hover: hover) {
+  .todo-fab:hover {
+    filter: brightness(1.08);
+    box-shadow: 0 8px 26px rgba(0, 0, 0, 0.42);
+  }
+}
+
+.todo-page .todo-fab:focus-visible {
+  outline-offset: 3px;
+  border-radius: 9999px;
+}
+
+/* The composer, inside the confirm dialog's surface, a little wider */
+.todo-add {
+  width: min(28rem, calc(100vw - 2 * var(--space-md)));
+}
+
+.todo-add-day {
+  margin-top: var(--space-3xs);
+  font-size: var(--text-xs);
+  color: var(--text-secondary);
+}
+
+.todo-add-input {
+  width: 100%;
+  margin-top: var(--space-sm);
+  padding: var(--space-xs) var(--space-sm);
+  font-family: inherit;
+  font-size: var(--text-md);
+  color: var(--text-primary);
   background: color-mix(in srgb, var(--panel) 70%, var(--surface));
   border: 1px solid color-mix(in srgb, var(--border) 55%, transparent);
+  border-radius: 8px;
+  outline: none;
   transition: border-color var(--dur-short) var(--ease-out);
 }
 
-.todo-composer:focus-within {
+.todo-add-input:focus {
   border-color: color-mix(in srgb, var(--accent) 55%, transparent);
 }
 
-/* The Enter hint is only true once there is something to submit. */
-.todo-composer-hint {
-  opacity: 0;
-  transition: opacity var(--dur-micro) var(--ease-out);
-}
-
-.todo-composer-hint[aria-hidden="false"] {
-  opacity: 1;
+.todo-add-input::placeholder {
+  color: var(--text-muted);
 }
 
 /* --- Theme switch (settings menu) --------------------------------------- */
@@ -264,13 +314,14 @@
 
 /* --- Search -------------------------------------------------------------- */
 
-/* Sits under the composer, a step quieter than it: a flat field with no raised
-   fill, so the composer stays the page's one primary input. */
+/* Always on show under the day, and the head's one raised surface. Elevation
+   by lightness, not shadow — a drop shadow on a dark panel is just a glow. */
 .todo-search {
   gap: var(--space-xs);
+  min-height: 40px;
   padding: var(--space-3xs) var(--space-3xs) var(--space-3xs) var(--space-sm);
-  margin-top: calc(var(--space-md) * -0.5);
   margin-bottom: var(--space-md);
+  background: color-mix(in srgb, var(--panel) 70%, var(--surface));
   border: 1px solid color-mix(in srgb, var(--border) 55%, transparent);
   transition: border-color var(--dur-short) var(--ease-out);
 }
@@ -945,12 +996,6 @@
   border-radius: 4px;
 }
 
-/* The composer draws its own focus state on the surrounding surface, so the
-   inner input doesn't also get a ring inside a ring. */
-.todo-composer input:focus-visible {
-  outline: none;
-}
-
 /* --- Narrow pane --------------------------------------------------------- */
 
 /* The window floor is 480px wide, so the pane bottoms out around 412px. Claw
@@ -961,7 +1006,12 @@
   }
 
   .todo-scroll {
-    padding: var(--space-sm) var(--space-md) var(--space-xl);
+    padding: var(--space-sm) var(--space-md) calc(var(--space-xl) + 56px);
+  }
+
+  .todo-fab {
+    right: var(--space-md);
+    bottom: var(--space-md);
   }
 
   .todo-day {
@@ -998,8 +1048,8 @@
   .todo-daynav,
   .todo-link,
   .todo-row-action,
-  .todo-composer,
-  .todo-composer-hint,
+  .todo-fab,
+  .todo-add-input,
   .todo-search,
   .todo-theme-option,
   .todo-progress-fill,

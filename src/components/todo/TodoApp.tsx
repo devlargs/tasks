@@ -25,6 +25,7 @@ import { changeStatus, restoreTask } from "../../lib/tasksLogic";
 import { carryTrackingSince, pickupTrackingSince } from "../../lib/tracking";
 import type { TaskStatus, TodoTask } from "../../lib/types";
 import { dissolveDurationMs } from "./dissolve";
+import AddTaskDialog from "./AddTaskDialog";
 import ConfirmDialog from "./ConfirmDialog";
 import { matchesSearch, searchTerms } from "./search";
 import TaskRow from "./TaskRow";
@@ -167,7 +168,8 @@ export default function TodoApp({
   const [inFlight, setInFlight] = useState(0);
   // Reads under way, so a background refresh of a cached list shows as syncing
   const [reading, setReading] = useState(0);
-  const [draft, setDraft] = useState("");
+  // The add-task dialog, opened from the floating + button
+  const [adding, setAdding] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -187,9 +189,8 @@ export default function TodoApp({
     todo: true,
     done: false,
   });
-  // The search field is tucked away until asked for; the query outlives a day
-  // change, so the same search can be run down the days
-  const [searchOpen, setSearchOpen] = useState(false);
+  // The search field is always on show; the query outlives a day change, so
+  // the same search can be run down the days
   const [query, setQuery] = useState("");
   // During a search every section shows open, so no match hides behind a
   // closed one — without touching the list's own state. A new query opens
@@ -210,7 +211,6 @@ export default function TodoApp({
   const refocusId = useRef<string | null>(null);
 
   const sectionId = useId();
-  const composerRef = useRef<HTMLInputElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const rowRefs = useRef(new Map<string, HTMLDivElement>());
@@ -280,29 +280,23 @@ export default function TodoApp({
     setSearchSectionsOpen(ALL_SECTIONS_OPEN);
   }, [query]);
 
-  const closeSearch = useCallback(() => {
-    setSearchOpen(false);
-    setQuery("");
-  }, []);
-
-  // "/" jumps to the search from anywhere on the list, unless you're typing
+  // "/" jumps to the search and "n" opens a new task, from anywhere on the
+  // list, unless you're typing or a dialog is open
   useEffect(() => {
     if (view !== "list") return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "/" || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      if (e.key !== "/" && e.key !== "n" && e.key !== "N") return;
       const target = e.target as HTMLElement | null;
-      if (target?.closest("input, textarea, [contenteditable='true']")) return;
+      if (target?.closest("input, textarea, [contenteditable='true'], dialog")) return;
+      if (document.querySelector("dialog[open]")) return;
       e.preventDefault();
-      setSearchOpen(true);
-      searchRef.current?.focus();
+      if (e.key === "/") searchRef.current?.focus();
+      else setAdding(true);
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [view]);
-
-  useEffect(() => {
-    if (searchOpen) searchRef.current?.focus();
-  }, [searchOpen]);
 
   // Pickups and time are recorded from the first day this device runs a
   // version that records them; the Progress view needs to know which day that
@@ -400,15 +394,6 @@ export default function TodoApp({
     }, 60_000);
     return () => clearInterval(timer);
   }, []);
-
-  // The composer is the point of the page, so it holds the caret from the
-  // start — on a desktop. On a phone that would throw the keyboard over the
-  // list before you've seen it.
-  useEffect(() => {
-    if (view === "list" && window.matchMedia("(pointer: fine)").matches) {
-      composerRef.current?.focus();
-    }
-  }, [view]);
 
   // --- animation helpers -----------------------------------------------------
 
@@ -534,10 +519,9 @@ export default function TodoApp({
     );
   }, []);
 
-  const handleCreate = useCallback(() => {
-    const text = draft.replace(/\s+/g, " ").trim();
+  const handleCreate = useCallback((input: string) => {
+    const text = input.replace(/\s+/g, " ").trim();
     if (!text) return;
-    setDraft("");
     setError(null);
     openSection("todo");
     const tempId = `${TEMP_PREFIX}${crypto.randomUUID()}`;
@@ -555,7 +539,6 @@ export default function TodoApp({
     };
     setTasks((current) => [...current, optimistic]);
     setEnteringIds((ids) => [...ids, tempId]);
-    composerRef.current?.focus();
 
     let settle: (id: string | null) => void = () => undefined;
     createdIds.current.set(tempId, new Promise((resolve) => (settle = resolve)));
@@ -575,7 +558,7 @@ export default function TodoApp({
         ),
       );
     });
-  }, [api, draft, date, tasks, write, openSection]);
+  }, [api, date, tasks, write, openSection]);
 
   // Todo → In Progress → Done, and back. The clock and the task's place in
   // the day follow the same rules the backends apply (changeStatus), so the
@@ -887,8 +870,8 @@ export default function TodoApp({
   };
 
   return (
-    <div className="todo-page h-full flex flex-col" style={{ background: "var(--surface)" }}>
-      {/* --- The head. Day, composer, progress — pinned, so adding a task never
+    <div className="todo-page relative h-full flex flex-col" style={{ background: "var(--surface)" }}>
+      {/* --- The head. Day, search, progress — pinned, so the search never
           costs a scroll no matter how long the list gets. --- */}
       <div className="todo-head shrink-0">
         <div className="todo-measure">
@@ -956,16 +939,6 @@ export default function TodoApp({
                 aria-label="Next day"
               >
                 <MdChevronRight size={18} />
-              </button>
-              <button
-                onClick={() => (searchOpen ? closeSearch() : setSearchOpen(true))}
-                className="todo-daynav flex items-center justify-center rounded-full cursor-pointer hover:bg-sidebar-hover"
-                style={{ ...chromeButton, color: searchOpen ? "var(--accent)" : undefined }}
-                title="Search tasks (/)"
-                aria-label="Search tasks"
-                aria-expanded={searchOpen}
-              >
-                <MdSearch size={16} />
               </button>
               <button
                 onClick={() => setView("calendar")}
@@ -1054,96 +1027,59 @@ export default function TodoApp({
             </div>
           </header>
 
-          {/* The composer. First thing under the day, before the list, so a new
-              task is always one keystroke away. */}
-          <form
-            className="todo-composer flex items-center rounded-lg"
-            onSubmit={(e) => {
-              e.preventDefault();
-              handleCreate();
-            }}
-          >
-            <MdAdd size={18} className="shrink-0" style={{ color: "var(--text-muted)" }} />
+          {/* Search. Always on show, first thing under the day, so finding a
+              task is never a step away. */}
+          <div className="todo-search flex items-center rounded-lg" role="search">
+            <MdSearch size={16} className="shrink-0" style={{ color: "var(--text-muted)" }} />
             <input
-              ref={composerRef}
-              value={draft}
-              onChange={(e) => setDraft(e.target.value)}
-              placeholder={ordered.length === 0 ? "What needs doing today?" : "Add a task"}
-              aria-label="Add a task"
-              enterKeyHint="done"
-              maxLength={500}
+              ref={searchRef}
+              type="search"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              onKeyDown={(e) => {
+                // Escape clears the search; on an empty field it lets go of it
+                if (e.key === "Escape") {
+                  e.preventDefault();
+                  if (query) setQuery("");
+                  else e.currentTarget.blur();
+                }
+              }}
+              placeholder="Search this day's tasks"
+              aria-label="Search tasks"
+              enterKeyHint="search"
               className="flex-1 min-w-0 outline-none"
               style={{
-                fontSize: "var(--text-md)",
+                fontSize: "var(--text-sm)",
                 color: "var(--text-primary)",
                 background: "transparent",
                 border: "none",
               }}
             />
-            <span
-              className="todo-composer-hint shrink-0"
-              aria-hidden={draft.trim().length === 0}
-              style={{ fontSize: "var(--text-2xs)", color: "var(--text-muted)" }}
-            >
-              Enter
-            </span>
-            {/* Phones have no Enter hint worth trusting — a real button */}
-            <button
-              type="submit"
-              className="todo-composer-submit shrink-0"
-              disabled={draft.trim().length === 0}
-              aria-label="Add task"
-            >
-              Add
-            </button>
-          </form>
-
-          {searchOpen && (
-            <div className="todo-search flex items-center rounded-lg" role="search">
-              <MdSearch size={16} className="shrink-0" style={{ color: "var(--text-muted)" }} />
-              <input
-                ref={searchRef}
-                type="search"
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === "Escape") {
-                    e.preventDefault();
-                    closeSearch();
-                  }
-                }}
-                placeholder="Search this day's tasks"
-                aria-label="Search tasks"
-                enterKeyHint="search"
-                className="flex-1 min-w-0 outline-none"
-                style={{
-                  fontSize: "var(--text-sm)",
-                  color: "var(--text-primary)",
-                  background: "transparent",
-                  border: "none",
-                }}
-              />
-              {filtering && (
-                <span
-                  className="todo-figure shrink-0"
-                  aria-live="polite"
-                  style={{ fontSize: "var(--text-2xs)", color: "var(--text-muted)" }}
-                >
-                  {shownCount} of {ordered.length}
-                </span>
-              )}
+            {filtering && (
+              <span
+                className="todo-figure shrink-0"
+                aria-live="polite"
+                style={{ fontSize: "var(--text-2xs)", color: "var(--text-muted)" }}
+              >
+                {shownCount} of {ordered.length}
+              </span>
+            )}
+            {query && (
               <button
                 type="button"
-                onClick={closeSearch}
+                onClick={() => {
+                  setQuery("");
+                  searchRef.current?.focus();
+                }}
                 className="todo-daynav shrink-0 flex items-center justify-center rounded-full cursor-pointer hover:bg-sidebar-hover"
                 style={{ ...chromeButton, width: 24, height: 24 }}
-                title="Close search (Esc)"
-                aria-label="Close search"
+                title="Clear search (Esc)"
+                aria-label="Clear search"
               >
                 <MdClose size={14} />
               </button>
-            </div>
-          )}
+            )}
+          </div>
         </div>
 
         {/* The head's bottom edge doubles as the day's progress: done in full
@@ -1249,6 +1185,31 @@ export default function TodoApp({
           </div>
         </div>
       </div>
+
+      {/* New task. Floats over the list's bottom-right corner, where a thumb
+          or a pointer finds it without hunting. */}
+      <button
+        type="button"
+        onClick={() => setAdding(true)}
+        className="todo-fab"
+        title="New task (N)"
+        aria-label="New task"
+        aria-haspopup="dialog"
+      >
+        <MdAdd size={26} />
+      </button>
+
+      {adding && (
+        <AddTaskDialog
+          dayLabel={formatFullDate(date)}
+          firstOfDay={ordered.length === 0}
+          onAdd={(text) => {
+            setAdding(false);
+            handleCreate(text);
+          }}
+          onCancel={() => setAdding(false)}
+        />
+      )}
 
       {confirming && (
         <ConfirmDialog

@@ -29,8 +29,11 @@ for that visitor, and doesn't store it.
   Progress task stays In Progress, and the time it ran on earlier days stays recorded under those
   days
 - **Move to tomorrow**, or **Schedule** onto any later day from a month picker
-- **Search** the day's tasks from the search button or by pressing `/`. Matching ignores case and
-  accents, and a task must contain every word of the search
+- **Add** a task from the floating **+** button in the bottom-right corner (or press `N`), which
+  opens a dialog for it
+- **Search** the day's tasks from the search field under the day, always on show (press `/` to
+  jump to it, Escape to clear it). Matching ignores case and accents, and a task must contain
+  every word of the search
 - Drag to reorder within a section, with a mouse or by touch
 - Links in task text are clickable
 - **In Progress**, **Todo** and **Done tasks** each open and close from their heading, which keeps

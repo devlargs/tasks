@@ -34,6 +34,7 @@ import type { TaskStatus, TodoTask } from "../../lib/types";
 import Icon from "../Icon";
 import { duration, figure, mix, space, text, usePalette, type Palette } from "../theme";
 import { ChromeButton, Pill } from "./Chrome";
+import AddTaskDialog from "./AddTaskDialog";
 import ConfirmDialog, { ConfirmNote, ConfirmTask } from "./ConfirmDialog";
 import { dissolveDurationMs } from "./dissolve";
 import { matchesSearch, searchTerms } from "./search";
@@ -196,6 +197,9 @@ export default function TodoApp({
   const [inFlight, setInFlight] = useState(0);
   // Reads under way, so a background refresh of a cached list shows as syncing
   const [reading, setReading] = useState(0);
+  // The add-task dialog, opened from the floating + button. Kept mounted and
+  // shown through its visible prop, like the confirm dialog below.
+  const [addOpen, setAddOpen] = useState(false);
   const [draft, setDraft] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
@@ -211,9 +215,8 @@ export default function TodoApp({
     todo: true,
     done: false,
   });
-  // The search field is tucked away until asked for; the query outlives a day
-  // change, so the same search can be run down the days
-  const [searchOpen, setSearchOpen] = useState(false);
+  // The search field is always on show; the query outlives a day change, so
+  // the same search can be run down the days
   const [query, setQuery] = useState("");
   // During a search every section shows open, so no match hides behind a
   // closed one — without touching the list's own state. A new query opens
@@ -239,7 +242,6 @@ export default function TodoApp({
   const [draggingId, setDraggingId] = useState<string | null>(null);
   const [dropTargetId, setDropTargetId] = useState<string | null>(null);
 
-  const composerRef = useRef<TextInput>(null);
   const scrollRef = useRef<ScrollView>(null);
   const settingsRef = useRef<View>(null);
   // The day on screen, for callbacks that finish after a navigation. Moved
@@ -308,11 +310,6 @@ export default function TodoApp({
     setQuery(next);
     setSearchSectionsOpen(ALL_SECTIONS_OPEN);
   };
-
-  const closeSearch = useCallback(() => {
-    setSearchOpen(false);
-    setQuery("");
-  }, []);
 
   // Pickups and time are recorded from the first day this device runs a
   // version that records them; the Progress view needs to know which day that
@@ -477,10 +474,9 @@ export default function TodoApp({
     );
   }, []);
 
-  const handleCreate = useCallback(() => {
-    const text = draft.replace(/\s+/g, " ").trim();
+  const handleCreate = useCallback((input: string) => {
+    const text = input.replace(/\s+/g, " ").trim();
     if (!text) return;
-    setDraft("");
     setError(null);
     const tempId = `${TEMP_PREFIX}${randomUUID()}`;
     const targetDate = date;
@@ -517,7 +513,7 @@ export default function TodoApp({
         ),
       );
     });
-  }, [api, draft, date, tasks, write, openSection]);
+  }, [api, date, tasks, write, openSection]);
 
   // Todo → In Progress → Done, and back. The clock and the task's place in
   // the day follow the same rules the backends apply (changeStatus), so the
@@ -809,7 +805,7 @@ export default function TodoApp({
 
   return (
     <View style={[styles.page, { backgroundColor: palette.surface }]}>
-      {/* --- The head. Day, composer, progress — pinned, so adding a task never
+      {/* --- The head. Day, search, progress — pinned, so the search never
           costs a scroll no matter how long the list gets. --- */}
       <View style={[styles.head, { paddingTop: insets.top + space.xs }]}>
         <View style={styles.measure}>
@@ -871,13 +867,6 @@ export default function TodoApp({
                 onPress={() => goToDay(shiftDateKey(date, 1), "next")}
               />
               <ChromeButton
-                icon="search"
-                label="Search tasks"
-                palette={palette}
-                active={searchOpen}
-                onPress={() => (searchOpen ? closeSearch() : setSearchOpen(true))}
-              />
-              <ChromeButton
                 icon="calendarMonth"
                 label="Calendar"
                 palette={palette}
@@ -909,80 +898,47 @@ export default function TodoApp({
             </View>
           </View>
 
-          {/* The composer. First thing under the day, before the list, so a new
-              task is always one tap away. */}
+          {/* Search. Always on show, first thing under the day, so finding a
+              task is never a step away. */}
           <View
             style={[
-              styles.composer,
+              styles.search,
               {
                 backgroundColor: mix(palette.panel, 70, palette.surface),
                 borderColor: mix(palette.border, 55),
               },
             ]}
           >
-            <Icon name="add" size={18} color={palette.textMuted} />
+            <Icon name="search" size={16} color={palette.textMuted} />
             <TextInput
-              ref={composerRef}
-              value={draft}
-              onChangeText={setDraft}
-              onSubmitEditing={handleCreate}
-              // Stays open for the next task, like the web's composer
-              submitBehavior="submit"
-              placeholder={ordered.length === 0 ? "What needs doing today?" : "Add a task"}
+              value={query}
+              onChangeText={changeQuery}
+              placeholder="Search this day's tasks"
               placeholderTextColor={palette.textMuted}
-              accessibilityLabel="Add a task"
-              returnKeyType="done"
-              maxLength={500}
-              style={[styles.composerInput, { color: palette.textPrimary }]}
+              accessibilityLabel="Search tasks"
+              returnKeyType="search"
+              autoCorrect={false}
+              style={[styles.searchInput, { color: palette.textPrimary }]}
             />
-            <Pressable
-              onPress={handleCreate}
-              disabled={draft.trim().length === 0}
-              accessibilityRole="button"
-              accessibilityLabel="Add task"
-              style={({ pressed }) => [
-                styles.addButton,
-                { backgroundColor: palette.accent },
-                draft.trim().length === 0 && { opacity: 0.35 },
-                pressed && { transform: [{ translateY: 0.5 }] },
-              ]}
-            >
-              <Text style={[styles.addText, { color: palette.surface }]}>Add</Text>
-            </Pressable>
-          </View>
-
-          {searchOpen && (
-            <View style={[styles.search, { borderColor: mix(palette.border, 55) }]}>
-              <Icon name="search" size={16} color={palette.textMuted} />
-              <TextInput
-                value={query}
-                onChangeText={changeQuery}
-                autoFocus
-                placeholder="Search this day's tasks"
-                placeholderTextColor={palette.textMuted}
-                accessibilityLabel="Search tasks"
-                returnKeyType="search"
-                autoCorrect={false}
-                style={[styles.searchInput, { color: palette.textPrimary }]}
-              />
-              {filtering && (
-                <Text
-                  style={[styles.searchCount, figure, { color: palette.textMuted }]}
-                  accessibilityLiveRegion="polite"
-                >
-                  {shownCount} of {ordered.length}
-                </Text>
-              )}
+            {filtering && (
+              <Text
+                style={[styles.searchCount, figure, { color: palette.textMuted }]}
+                accessibilityLiveRegion="polite"
+              >
+                {shownCount} of {ordered.length}
+              </Text>
+            )}
+            {query.length > 0 && (
               <ChromeButton
                 icon="close"
                 size={14}
-                label="Close search"
+                label="Clear search"
                 palette={palette}
-                onPress={closeSearch}
+                onPress={() => changeQuery("")}
                 small
               />
-            </View>
-          )}
+            )}
+          </View>
         </View>
 
         {/* The head's bottom edge doubles as the day's progress: done in full
@@ -1004,7 +960,9 @@ export default function TodoApp({
           scrollEventThrottle={16}
           contentContainerStyle={[
             styles.scroll,
-            { paddingBottom: Math.max(space["2xl"], insets.bottom) },
+            // The foot clears the floating + button, so it never sits over the
+            // last row
+            { paddingBottom: Math.max(space["2xl"], insets.bottom) + FAB_SIZE + space.md },
           ]}
         >
           {error && (
@@ -1092,6 +1050,42 @@ export default function TodoApp({
           ]}
         />
       )}
+
+      {/* New task. Floats over the list's bottom-right corner, where a thumb
+          finds it without hunting. */}
+      <Pressable
+        onPress={() => {
+          setDraft("");
+          setAddOpen(true);
+        }}
+        accessibilityRole="button"
+        accessibilityLabel="New task"
+        hitSlop={6}
+        style={({ pressed }) => [
+          styles.fab,
+          {
+            right: space.md,
+            bottom: Math.max(space.md, insets.bottom + space.xs),
+            backgroundColor: palette.accent,
+          },
+          pressed && { opacity: 0.85, transform: [{ scale: 0.96 }] },
+        ]}
+      >
+        <Icon name="add" size={26} color={palette.surface} />
+      </Pressable>
+
+      <AddTaskDialog
+        visible={addOpen}
+        dayLabel={formatFullDate(date)}
+        firstOfDay={ordered.length === 0}
+        draft={draft}
+        onChangeDraft={setDraft}
+        onAdd={() => {
+          setAddOpen(false);
+          handleCreate(draft);
+        }}
+        onCancel={() => setAddOpen(false)}
+      />
 
       {confirming && (
         <ConfirmDialog
@@ -1296,6 +1290,9 @@ function MenuPanel({
   );
 }
 
+// The floating + button's diameter
+const FAB_SIZE = 56;
+
 const styles = StyleSheet.create({
   page: {
     flex: 1,
@@ -1336,31 +1333,18 @@ const styles = StyleSheet.create({
     flexWrap: "wrap",
     gap: space["3xs"],
   },
-  composer: {
-    flexDirection: "row",
+  fab: {
+    position: "absolute",
+    width: FAB_SIZE,
+    height: FAB_SIZE,
     alignItems: "center",
-    gap: space.sm,
-    paddingVertical: space.xs,
-    paddingHorizontal: space.sm,
-    marginBottom: space.md,
-    borderWidth: 1,
-    borderRadius: 8,
-  },
-  composerInput: {
-    flex: 1,
-    minWidth: 0,
-    paddingVertical: space["2xs"],
-    // 16 keeps the phone's text at a size it doesn't want to zoom
-    fontSize: 16,
-  },
-  addButton: {
-    paddingVertical: space["3xs"] + 1,
-    paddingHorizontal: space.sm,
-    borderRadius: 999,
-  },
-  addText: {
-    fontSize: text.sm,
-    fontWeight: "600",
+    justifyContent: "center",
+    borderRadius: FAB_SIZE / 2,
+    shadowColor: "#000",
+    shadowOpacity: 0.35,
+    shadowRadius: 20,
+    shadowOffset: { width: 0, height: 6 },
+    elevation: 8,
   },
   search: {
     flexDirection: "row",
@@ -1369,7 +1353,7 @@ const styles = StyleSheet.create({
     paddingVertical: space["3xs"],
     paddingLeft: space.sm,
     paddingRight: space["2xs"],
-    marginTop: -space.md / 2,
+    minHeight: 44,
     marginBottom: space.md,
     borderWidth: 1,
     borderRadius: 8,

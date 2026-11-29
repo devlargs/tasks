@@ -16,7 +16,8 @@ The first time it opens, it asks where to keep your tasks:
 
 ## Features
 
-The same as the web app: a list per day with Todo → In Progress → Done, time tracking, carry-over,
+The same as the web app: a list per day with Todo → In Progress → Done, a floating + button that
+opens a dialog to add a task, an always-visible search field, time tracking, carry-over,
 move to tomorrow, schedule onto a later day, search, drag to reorder (with the grip), In Progress /
 Todo / Done sections that open and close from their headings, clickable links, confirmation before finishing or deleting a task, the month calendar, the Progress view,
 and the dark/light theme switch in the settings menu (Catppuccin Mocha by default, Latte when you
@@ -24,7 +25,7 @@ pick Light).
 
 Differences that come from being on a phone:
 
-- No keyboard shortcuts (`/` for search, Escape to close).
+- No keyboard shortcuts (`/` for search, `N` for a new task, Escape to clear the search).
 - The Progress chart has no hover: tap a day to see its numbers, tap it again to open it.
 - The list refreshes when the app comes back to the foreground.
 - Notion mode doesn't work in the Expo web build: the Notion API blocks browsers (CORS), which is

@@ -30,6 +30,18 @@ jobs:
       run:
         working-directory: mobile
     steps:
+      # Without it EAS stops with "An Expo user account is required", after
+      # the install has already been paid for
+      - name: Check EXPO_TOKEN is set
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+        working-directory: .
+        run: |
+          if [ -z "$EXPO_TOKEN" ]; then
+            echo "::error::The EXPO_TOKEN repository secret is missing or empty. Add it under Settings › Secrets and variables › Actions › Repository secrets (expo.dev › Settings › Access tokens)."
+            exit 1
+          fi
+
       - uses: actions/checkout@v5
 
       - uses: actions/setup-node@v6
@@ -61,6 +73,7 @@ jobs:
 
       - name: Build and submit
         env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
           # The commit message becomes TestFlight's "What to Test". Passed
           # through the environment, never pasted into the script.
           WHAT_TO_TEST: ${{ github.event.head_commit.message || 'Manual run' }}

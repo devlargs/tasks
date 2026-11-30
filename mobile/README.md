@@ -77,8 +77,9 @@ changes something in `mobile/`, and can also be started by hand from the Actions
 gh secret set EXPO_TOKEN
 ```
 
-The job only starts the build (`--no-wait`). Building and uploading happen on EAS, and the
-commit message becomes the build's "What to Test" note. Until step 4 above is done, the job stops
+The job only starts the build (`--no-wait`). Building and uploading happen on EAS. It doesn't set
+TestFlight's "What to Test" note, because EAS only allows that on its Enterprise plan; add it in App
+Store Connect if you want one. Until step 4 above is done, the job stops
 before building rather than using up a build that can't be submitted. Every run uses one iOS build
 from your EAS plan.
 

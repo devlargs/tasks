@@ -74,7 +74,6 @@ jobs:
       - name: Build and submit
         env:
           EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
-          # The commit message becomes TestFlight's "What to Test". Passed
-          # through the environment, never pasted into the script.
-          WHAT_TO_TEST: ${{ github.event.head_commit.message || 'Manual run' }}
-        run: npm run testflight -- --non-interactive --no-wait --what-to-test "$WHAT_TO_TEST"
+        # No --what-to-test: EAS only accepts a TestFlight changelog on its
+        # Enterprise plan, and the submission is refused without it
+        run: npm run testflight -- --non-interactive --no-wait

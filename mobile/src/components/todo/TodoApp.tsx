@@ -1,3 +1,4 @@
+import { nativeApplicationVersion, nativeBuildVersion } from "expo-application";
 import { randomUUID } from "expo-crypto";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
@@ -1253,6 +1254,13 @@ function SettingsMenu({
               <Text style={[styles.menuText, { color: palette.textPrimary }]}>{item.label}</Text>
             </Pressable>
           ))}
+          <Text
+            style={[styles.menuVersion, figure, { color: palette.textMuted }]}
+            accessibilityLabel={`App version ${APP_VERSION}`}
+            selectable
+          >
+            Version {APP_VERSION}
+          </Text>
         </MenuPanel>
       )}
     </Modal>
@@ -1289,6 +1297,12 @@ function MenuPanel({
     </Animated.View>
   );
 }
+
+// The installed build, as the store knows it: "1.0.0 (12)", so it's clear
+// which TestFlight build is on the phone
+const APP_VERSION = nativeBuildVersion
+  ? `${nativeApplicationVersion ?? "?"} (${nativeBuildVersion})`
+  : (nativeApplicationVersion ?? "dev");
 
 // The floating + button's diameter
 const FAB_SIZE = 56;
@@ -1439,5 +1453,11 @@ const styles = StyleSheet.create({
   },
   menuText: {
     fontSize: text.md,
+  },
+  menuVersion: {
+    paddingTop: space.xs,
+    paddingBottom: space["2xs"],
+    paddingHorizontal: space.sm,
+    fontSize: text["2xs"],
   },
 });

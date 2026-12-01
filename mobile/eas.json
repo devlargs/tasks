@@ -8,7 +8,7 @@
       "distribution": "store",
       "autoIncrement": true,
       "ios": {
-        "image": "sdk-57"
+        "image": "macos-tahoe-26.6-xcode-27.1"
       }
     }
   },

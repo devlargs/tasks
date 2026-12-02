@@ -4,6 +4,7 @@ import {
   createTask,
   getTask,
   NotionError,
+  updateTask,
   verifyConnection,
 } from "../src/lib/server/notion";
 
@@ -238,5 +239,111 @@ describe("Connecting a database", () => {
     const calls = notion({ [`GET /databases/${DB}`]: [() => json(200, schema)] });
     await settle(verifyConnection(config()));
     expect(calls.some((c) => c.startsWith("PATCH"))).toBe(false);
+  });
+});
+
+describe("A schema that changed after it was cached", () => {
+  const newTask = {
+    text: "Write the report",
+    status: "todo",
+    date: "2026-10-01",
+    order: 0,
+  } as const;
+  const page = (title: string) => ({
+    id: PAGE,
+    last_edited_time: "2026-10-01T00:00:00.000Z",
+    parent: { database_id: DB },
+    properties: {
+      [title]: { type: "title", title: [{ plain_text: "Write the report" }] },
+      Date: { type: "date", date: { start: "2026-10-01" } },
+      Order: { type: "number", number: 0 },
+    },
+  });
+  const notAProperty = (name: string) => () =>
+    json(400, { code: "validation_error", message: `${name} is not a property that exists.` });
+  const sentProperties = (method: string, nth: number) => {
+    const sent = vi
+      .mocked(globalThis.fetch)
+      .mock.calls.filter(([, init]) => init?.method === method);
+    return (JSON.parse(String(sent[nth]?.[1]?.body)) as { properties: Record<string, unknown> })
+      .properties;
+  };
+
+  it("pick up a renamed title column and write again", async () => {
+    const { Name, ...rest } = schema.properties;
+    const calls = notion({
+      [`GET /databases/${DB}`]: [
+        () => json(200, schema),
+        () => json(200, { properties: { ...rest, Task: Name } }),
+      ],
+      "POST /pages": [notAProperty("Name"), () => json(200, page("Task"))],
+    });
+    const cfg = config();
+    await settle(verifyConnection(cfg));
+    const task = await settle(createTask(cfg, newTask));
+    expect(task.text).toBe("Write the report");
+    expect(calls.filter((c) => c === `GET /databases/${DB}`)).toHaveLength(2);
+    expect(sentProperties("POST", 0)).toHaveProperty("Name");
+    expect(sentProperties("POST", 1)).toHaveProperty("Task");
+    expect(sentProperties("POST", 1)).not.toHaveProperty("Name");
+
+    // The fresh schema is the one kept
+    notion({ "POST /pages": [() => json(200, page("Task"))] });
+    await settle(createTask(cfg, newTask));
+    expect(sentProperties("POST", 0)).toHaveProperty("Task");
+  });
+
+  it("add back a deleted column and write again", async () => {
+    const { "Time log": _deleted, ...rest } = schema.properties;
+    const calls = notion({
+      [`GET /databases/${DB}`]: [() => json(200, schema), () => json(200, { properties: rest })],
+      [`PATCH /databases/${DB}`]: [() => json(200, {})],
+      [`PATCH /pages/${PAGE}`]: [notAProperty("Time log"), () => json(200, page("Name"))],
+    });
+    const cfg = config();
+    await settle(verifyConnection(cfg));
+    await settle(updateTask(cfg, PAGE, { timeLog: { "2026-10-01": 60 } }));
+    expect(calls).toEqual([
+      `GET /databases/${DB}`,
+      `PATCH /pages/${PAGE}`,
+      `GET /databases/${DB}`,
+      `PATCH /databases/${DB}`,
+      `PATCH /pages/${PAGE}`,
+    ]);
+    expect(sentProperties("PATCH", 1)).toEqual({ "Time log": { rich_text: {} } });
+  });
+
+  it("send a write Notion keeps turning down only once more", async () => {
+    const calls = notion({
+      [`GET /databases/${DB}`]: [() => json(200, schema), () => json(200, schema)],
+      "POST /pages": [notAProperty("Name"), notAProperty("Name")],
+    });
+    const error = (await settle(createTask(config(), newTask)).catch(
+      (e: unknown) => e,
+    )) as NotionError;
+    expect(error.status).toBe(400);
+    expect(calls.filter((c) => c === "POST /pages")).toHaveLength(2);
+    expect(calls.filter((c) => c === `GET /databases/${DB}`)).toHaveLength(2);
+  });
+
+  it("not look the schema up again for other failures", async () => {
+    const calls = notion({
+      [`GET /databases/${DB}`]: [() => json(200, schema)],
+      "POST /pages": [() => json(404, { code: "object_not_found", message: "Gone" })],
+    });
+    await settle(createTask(config(), newTask)).catch(() => undefined);
+    expect(calls).toEqual([`GET /databases/${DB}`, "POST /pages"]);
+  });
+
+  it("look the schema up again after ten minutes", async () => {
+    const calls = notion({
+      [`GET /databases/${DB}`]: [() => json(200, schema), () => json(200, schema)],
+      "POST /pages": [() => json(200, page("Name")), () => json(200, page("Name"))],
+    });
+    const cfg = config();
+    await settle(createTask(cfg, newTask));
+    vi.setSystemTime(Date.now() + 10 * 60 * 1000);
+    await settle(createTask(cfg, newTask));
+    expect(calls.filter((c) => c === `GET /databases/${DB}`)).toHaveLength(2);
   });
 });

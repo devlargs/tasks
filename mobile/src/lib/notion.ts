@@ -265,6 +265,9 @@ const schemas = new Map<string, Promise<Schema>>();
 
 const connectionKey = (config: NotionConfig) => `${config.apiKey}|${config.databaseId}`;
 
+// The columns every task needs, and the type each must be
+const CORE_PROPS = { Done: "checkbox", Date: "date", Order: "number" } as const;
+
 function schemaFor(config: NotionConfig): Promise<Schema> {
   const key = connectionKey(config);
   const cached = schemas.get(key);
@@ -283,9 +286,17 @@ function schemaFor(config: NotionConfig): Promise<Schema> {
     }
 
     const missing: Record<string, unknown> = {};
-    if (props["Done"]?.type !== "checkbox") missing["Done"] = { checkbox: {} };
-    if (props["Date"]?.type !== "date") missing["Date"] = { date: {} };
-    if (props["Order"]?.type !== "number") missing["Order"] = { number: {} };
+    // Only add what's absent: sending an existing column's name with a new
+    // type makes Notion convert it, which can wreck the user's data
+    for (const [name, type] of Object.entries(CORE_PROPS)) {
+      const existing = props[name]?.type;
+      if (existing && existing !== type) {
+        throw new NotionError(
+          `This database already has a “${name}” property that isn't a ${type}. Rename it in Notion and the app will add its own.`,
+        );
+      }
+      if (!existing) missing[name] = { [type]: {} };
+    }
     if (!props[CARRIED_PROP]) missing[CARRIED_PROP] = { rich_text: {} };
     if (!statusType) {
       missing[STATUS_PROP] = {

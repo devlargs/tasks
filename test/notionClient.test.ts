@@ -188,3 +188,55 @@ describe("Notion requests", () => {
     expect(error.userMessage).toBe("Couldn't reach Notion. Check the connection and try again.");
   });
 });
+
+describe("Connecting a database", () => {
+  it.each([
+    ["Done", "checkbox", { type: "select" }],
+    ["Date", "date", { type: "rich_text" }],
+    ["Order", "number", { type: "formula" }],
+  ])("refuse to convert an existing %s column that isn't a %s", async (name, type, existing) => {
+    const calls = notion({
+      [`GET /databases/${DB}`]: [
+        () => json(200, { properties: { ...schema.properties, [name]: existing } }),
+      ],
+    });
+    const error = (await settle(verifyConnection(config())).catch(
+      (e: unknown) => e,
+    )) as NotionError;
+    expect(error).toBeInstanceOf(NotionError);
+    expect(error.userMessage).toBe(
+      `This database already has a “${name}” property that isn't a ${type}. Rename it in Notion and the app will add its own.`,
+    );
+    expect(calls.some((c) => c.startsWith("PATCH"))).toBe(false);
+  });
+
+  it("add every missing column to a fresh database", async () => {
+    const calls = notion({
+      [`GET /databases/${DB}`]: [() => json(200, { properties: { Name: { type: "title" } } })],
+      [`PATCH /databases/${DB}`]: [() => json(200, {})],
+    });
+    await settle(verifyConnection(config()));
+    expect(calls).toContain(`PATCH /databases/${DB}`);
+    const fetch = vi.mocked(globalThis.fetch);
+    const patch = fetch.mock.calls.find(([, init]) => init?.method === "PATCH");
+    const { properties } = JSON.parse(String(patch?.[1]?.body)) as {
+      properties: Record<string, unknown>;
+    };
+    expect(properties).toMatchObject({
+      Done: { checkbox: {} },
+      Date: { date: {} },
+      Order: { number: {} },
+      "Carried from": { rich_text: {} },
+      "Started on": { rich_text: {} },
+      "Time log": { rich_text: {} },
+      "Running since": { date: {} },
+    });
+    expect(properties).toHaveProperty("Status.select");
+  });
+
+  it("change nothing on a database that already has every column", async () => {
+    const calls = notion({ [`GET /databases/${DB}`]: [() => json(200, schema)] });
+    await settle(verifyConnection(config()));
+    expect(calls.some((c) => c.startsWith("PATCH"))).toBe(false);
+  });
+});

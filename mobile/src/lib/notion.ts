@@ -261,7 +261,11 @@ function nativeStatusCodec(schema: NotionStatusSchema | undefined): StatusCodec 
 // the properties a task needs are added. A database Largs Hub already
 // connected has the core ones. The token is already in this process, so
 // unlike the web server's cache it isn't hashed.
-const schemas = new Map<string, Promise<Schema>>();
+//
+// The columns can change in Notion after that, so a lookup is trusted for a
+// while only, and a write Notion turns down drops it at once (withSchema).
+const SCHEMA_TTL_MS = 10 * 60 * 1000;
+const schemas = new Map<string, { schema: Promise<Schema>; at: number }>();
 
 const connectionKey = (config: NotionConfig) => `${config.apiKey}|${config.databaseId}`;
 
@@ -271,7 +275,7 @@ const CORE_PROPS = { Done: "checkbox", Date: "date", Order: "number" } as const;
 function schemaFor(config: NotionConfig): Promise<Schema> {
   const key = connectionKey(config);
   const cached = schemas.get(key);
-  if (cached) return cached;
+  if (cached && Date.now() - cached.at < SCHEMA_TTL_MS) return cached.schema;
   const lookup = (async (): Promise<Schema> => {
     const id = config.databaseId;
     const db = await notionRequest<NotionDatabase>(config, "GET", `/databases/${id}`);
@@ -321,16 +325,43 @@ function schemaFor(config: NotionConfig): Promise<Schema> {
     };
   })().catch((err) => {
     // Don't cache a failure — the next request should try again
-    schemas.delete(key);
+    forgetSchema(key, lookup);
     throw err;
   });
-  schemas.set(key, lookup);
+  schemas.set(key, { schema: lookup, at: Date.now() });
   return lookup;
 }
 
+// Drops a cached lookup, unless a newer one has already taken its place
+function forgetSchema(key: string, schema: Promise<Schema>) {
+  if (schemas.get(key)?.schema === schema) schemas.delete(key);
+}
+
+// Runs a request against the database's schema. Notion answers a write that
+// names a column it no longer has (deleted, or the title renamed) with a 400,
+// so on a 400 the schema is looked up afresh — which re-adds missing columns
+// and picks up the title's new name — and the request goes once more. A 400
+// means Notion changed nothing, so even a create is safe to send again.
+async function withSchema<T>(
+  config: NotionConfig,
+  run: (schema: Schema) => Promise<T>,
+): Promise<T> {
+  const key = connectionKey(config);
+  const first = schemaFor(config);
+  try {
+    return await run(await first);
+  } catch (err) {
+    if (!(err instanceof NotionError) || err.status !== 400) throw err;
+    forgetSchema(key, first);
+    return run(await schemaFor(config));
+  }
+}
+
 // Checks a connection before it's saved: the token works, the database is
-// shared with it, and it has (or now has) the properties a task needs.
+// shared with it, and it has (or now has) the properties a task needs. Always
+// a fresh look, so connecting again picks up changes made in Notion.
 export async function verifyConnection(config: NotionConfig): Promise<void> {
+  schemas.delete(connectionKey(config));
   await schemaFor(config);
 }
 
@@ -421,26 +452,27 @@ function buildProperties(schema: Schema, patch: TaskPatch) {
 
 // --- Operations --------------------------------------------------------------
 
-export async function queryTasks(config: NotionConfig, filter: unknown): Promise<TodoTask[]> {
-  const schema = await schemaFor(config);
-  const tasks: TodoTask[] = [];
-  let cursor: string | null = null;
-  do {
-    const body: Record<string, unknown> = { page_size: 100, filter };
-    if (cursor) body.start_cursor = cursor;
-    const res: NotionQueryPage = await notionRequest<NotionQueryPage>(
-      config,
-      "POST",
-      `/databases/${config.databaseId}/query`,
-      body,
-    );
-    for (const page of res.results) {
-      const task = pageToTask(schema, page);
-      if (task) tasks.push(task);
-    }
-    cursor = res.has_more ? res.next_cursor : null;
-  } while (cursor);
-  return tasks;
+export function queryTasks(config: NotionConfig, filter: unknown): Promise<TodoTask[]> {
+  return withSchema(config, async (schema) => {
+    const tasks: TodoTask[] = [];
+    let cursor: string | null = null;
+    do {
+      const body: Record<string, unknown> = { page_size: 100, filter };
+      if (cursor) body.start_cursor = cursor;
+      const res: NotionQueryPage = await notionRequest<NotionQueryPage>(
+        config,
+        "POST",
+        `/databases/${config.databaseId}/query`,
+        body,
+      );
+      for (const page of res.results) {
+        const task = pageToTask(schema, page);
+        if (task) tasks.push(task);
+      }
+      cursor = res.has_more ? res.next_cursor : null;
+    } while (cursor);
+    return tasks;
+  });
 }
 
 // A single task, or null when it's gone. Refuses pages from any other
@@ -456,29 +488,31 @@ export async function getTask(config: NotionConfig, pageId: string): Promise<Tod
   return pageToTask(schema, page);
 }
 
-export async function createTask(config: NotionConfig, task: NewTask): Promise<TodoTask> {
-  const schema = await schemaFor(config);
-  const page = await notionRequest<NotionPage>(config, "POST", "/pages", {
-    parent: { database_id: config.databaseId },
-    properties: buildProperties(schema, task),
+export function createTask(config: NotionConfig, task: NewTask): Promise<TodoTask> {
+  return withSchema(config, async (schema) => {
+    const page = await notionRequest<NotionPage>(config, "POST", "/pages", {
+      parent: { database_id: config.databaseId },
+      properties: buildProperties(schema, task),
+    });
+    const created = pageToTask(schema, page);
+    if (!created) throw new NotionError("Notion returned a page without a date.");
+    return created;
   });
-  const created = pageToTask(schema, page);
-  if (!created) throw new NotionError("Notion returned a page without a date.");
-  return created;
 }
 
-export async function updateTask(
+export function updateTask(
   config: NotionConfig,
   pageId: string,
   patch: TaskPatch,
 ): Promise<TodoTask> {
-  const schema = await schemaFor(config);
-  const page = await notionRequest<NotionPage>(config, "PATCH", `/pages/${pageId}`, {
-    properties: buildProperties(schema, patch),
+  return withSchema(config, async (schema) => {
+    const page = await notionRequest<NotionPage>(config, "PATCH", `/pages/${pageId}`, {
+      properties: buildProperties(schema, patch),
+    });
+    const updated = pageToTask(schema, page);
+    if (!updated) throw new NotionError("Notion returned a page without a date.");
+    return updated;
   });
-  const updated = pageToTask(schema, page);
-  if (!updated) throw new NotionError("Notion returned a page without a date.");
-  return updated;
 }
 
 export async function archiveTask(config: NotionConfig, pageId: string): Promise<void> {

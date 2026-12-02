@@ -23,8 +23,15 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # The same checks as ci.yml (tests, typecheck, build, shared-file drift,
+  # mobile tsc and lint), so a build that wouldn't pass them is never paid for
+  checks:
+    name: Checks
+    uses: ./.github/workflows/ci.yml
+
   testflight:
     name: Build and send to TestFlight
+    needs: checks
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -53,7 +60,9 @@ jobs:
       - name: Set up Expo and EAS
         uses: expo/expo-github-action@v8
         with:
-          eas-version: latest
+          # Pinned so a release build doesn't change with each EAS release.
+          # Keep it the same as the eas-cli version in mobile's testflight script.
+          eas-version: 27.11.0
           token: ${{ secrets.EXPO_TOKEN }}
 
       - name: Install dependencies

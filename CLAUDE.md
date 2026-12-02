@@ -33,7 +33,8 @@ under `mobile/`:
 | `test/*.test.ts`                                | —                                          | Mobile has no test runner; the shared logic is covered by the web tests (see below).                                                                           |
 
 A new pure module on the web (no DOM, no Astro) should go to mobile as an identical copy at the
-same path, and be added to the list above and to the check below.
+same path, and be added to the list above, to the check below, and to the same loop in
+`.github/workflows/ci.yml`.
 
 To check the identical copies haven't drifted (no output means they match):
 
@@ -48,7 +49,14 @@ Pushing to `main` with changes under `mobile/` sends a new iOS build to TestFlig
 uses an EAS build, so group mobile changes into one push where you can. The one-time setup is in
 `mobile/README.md`.
 
+The release first runs the checks in `.github/workflows/ci.yml` and only starts the EAS build if
+they pass. The EAS CLI version is pinned in two places, `eas-version` in that workflow and the
+`testflight` script in `mobile/package.json`; bump them together.
+
 ## Before calling a change done
+
+CI (`.github/workflows/ci.yml`) runs all of these, plus the identical-copies check, on every push
+and pull request. Still run them yourself before committing; CI is the backstop, not the check.
 
 Web:
 

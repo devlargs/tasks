@@ -47,7 +47,7 @@
     "web": "expo start --web",
     "lint": "expo lint",
     "icons": "node scripts/build-icons.mjs",
-    "testflight": "npx --yes eas-cli@latest build --platform ios --profile testflight --auto-submit"
+    "testflight": "npx --yes eas-cli@27.11.0 build --platform ios --profile testflight --auto-submit"
   },
   "private": true
 }
